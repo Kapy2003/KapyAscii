@@ -1,17 +1,103 @@
 import { applyPalette, GIFEncoder, quantize } from 'gifenc';
 import {
   AudioBufferSource,
+  BlobSource,
   BufferTarget,
+  CanvasSink,
   CanvasSource,
   getFirstEncodableAudioCodec,
   getFirstEncodableVideoCodec,
+  Input,
+  MATROSKA,
+  MP4,
   Mp4OutputFormat,
   Output,
+  QTFF,
   Quality,
+  WEBM,
   WebMOutputFormat,
 } from 'mediabunny';
 import { DEMO_HEIGHT, DEMO_WIDTH, renderDemoFrame } from './demo.ts';
 import { renderSourceToCanvas, type RenderSettings } from './engine.ts';
+
+export interface DecodedVideo {
+  codec: string;
+  width: number;
+  height: number;
+  duration: number;
+  hasAudio: boolean;
+  getFrame: (timeSec: number) => Promise<HTMLCanvasElement | OffscreenCanvas | null>;
+  dispose: () => void;
+}
+
+export interface InspectVideoResult {
+  codec: string | null;
+  decoded: DecodedVideo | null;
+  error: string | null;
+}
+
+/**
+ * Inspects a video container via mediabunny and returns a WebCodecs frame decoder
+ * when supported — used when native `<video>` cannot decode HEVC/H.265/MOV/MKV.
+ */
+export async function inspectAndDecodeVideo(file: File): Promise<InspectVideoResult> {
+  const input = new Input({
+    source: new BlobSource(file),
+    formats: [MP4, QTFF, MATROSKA, WEBM],
+  });
+
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) {
+      input.dispose();
+      return { codec: null, decoded: null, error: 'No video track found in that file.' };
+    }
+    const codec = await track.getCodec();
+    const canDecode = typeof VideoDecoder !== 'undefined' && (await track.canDecode());
+    if (!canDecode) {
+      input.dispose();
+      const label = codec === 'hevc' ? 'HEVC / H.265' : codec ? codec.toUpperCase() : 'This video codec';
+      const hint =
+        codec === 'hevc'
+          ? ' Convert to H.264 MP4, or open in Safari / Edge with the HEVC Video Extension.'
+          : ' Convert to H.264 MP4 and try again.';
+      return { codec, decoded: null, error: `${label} is not decodable in this browser.${hint}` };
+    }
+
+    const width = (await track.getDisplayWidth()) || 640;
+    const height = (await track.getDisplayHeight()) || 360;
+    const metaDur = await track.getDurationFromMetadata();
+    const duration =
+      metaDur && Number.isFinite(metaDur) && metaDur > 0 ? metaDur : await track.computeDuration();
+    const hasAudio = Boolean(await input.getPrimaryAudioTrack());
+    const sink = new CanvasSink(track, { poolSize: 2 });
+
+    return {
+      codec,
+      decoded: {
+        codec: codec ?? 'unknown',
+        width,
+        height,
+        duration: Number.isFinite(duration) && duration > 0 ? duration : 1,
+        hasAudio,
+        getFrame: async (timeSec: number) => {
+          const clamped = Math.max(0, Math.min(Math.max(0, duration - 0.005), timeSec));
+          const wrapped = await sink.getCanvas(clamped);
+          return wrapped ? wrapped.canvas : null;
+        },
+        dispose: () => input.dispose(),
+      },
+      error: null,
+    };
+  } catch {
+    input.dispose();
+    return {
+      codec: null,
+      decoded: null,
+      error: 'Could not read that video container in this browser. Try converting to H.264 MP4.',
+    };
+  }
+}
 
 export interface ExportJob {
   source: 'demo' | 'image' | 'video';
@@ -21,6 +107,7 @@ export interface ExportJob {
   imageEl: HTMLImageElement | null;
   videoFile: File | null;
   videoUrl: string | null;
+  useWebCodecsDecode: boolean;
   demoTime: number;
   videoTime: number;
   duration: number;
@@ -150,6 +237,16 @@ export async function exportPng(job: ExportJob): Promise<void> {
     const demo = makeDemoCanvas();
     renderDemoFrame(demo.ctx, job.demoTime);
     renderSourceToCanvas(demo.canvas, DEMO_WIDTH, DEMO_HEIGHT, job.settings, outCanvas, samplerCanvas, 3840, scale);
+  } else if (job.source === 'video' && job.useWebCodecsDecode && job.videoFile) {
+    const res = await inspectAndDecodeVideo(job.videoFile);
+    if (!res.decoded) throw new Error(res.error ?? 'Failed to decode video.');
+    try {
+      const frame = await res.decoded.getFrame(job.videoTime);
+      if (!frame) throw new Error('Could not decode that video frame.');
+      renderSourceToCanvas(frame, job.sourceW, job.sourceH, job.settings, outCanvas, samplerCanvas, 3840, scale);
+    } finally {
+      res.decoded.dispose();
+    }
   } else if (job.source === 'video' && job.videoUrl) {
     const controller = new AbortController();
     const video = await openSeekVideo(job.videoUrl, controller.signal);
@@ -197,7 +294,16 @@ export async function exportGif(
   const totalFrames = Math.max(1, Math.round(job.duration * fps));
   const delayMs = Math.round(1000 / fps);
   const demo = job.source === 'demo' ? makeDemoCanvas() : null;
-  const video = job.source === 'video' && job.videoUrl ? await openSeekVideo(job.videoUrl, signal) : null;
+  const decodedRes =
+    job.source === 'video' && job.useWebCodecsDecode && job.videoFile
+      ? await inspectAndDecodeVideo(job.videoFile)
+      : null;
+  if (decodedRes && !decodedRes.decoded) throw new Error(decodedRes.error ?? 'Failed to decode video.');
+  const decoded = decodedRes?.decoded ?? null;
+  const video =
+    job.source === 'video' && !job.useWebCodecsDecode && job.videoUrl
+      ? await openSeekVideo(job.videoUrl, signal)
+      : null;
 
   try {
     for (let i = 0; i < totalFrames; i++) {
@@ -207,6 +313,10 @@ export async function exportGif(
       if (demo) {
         renderDemoFrame(demo.ctx, t);
         src = demo.canvas;
+      } else if (decoded) {
+        const frame = await decoded.getFrame(t);
+        if (!frame) continue;
+        src = frame;
       } else if (video) {
         await seekVideo(video, t, signal);
         src = video;
@@ -230,6 +340,7 @@ export async function exportGif(
     downloadBlob(new Blob([encoder.bytes() as Uint8Array<ArrayBuffer>], { type: 'image/gif' }), `${job.sourceName}.gif`);
     return `GIF saved (${totalFrames} frames).`;
   } finally {
+    if (decoded) decoded.dispose();
     if (video) video.src = '';
   }
 }
@@ -419,13 +530,25 @@ export async function exportVideo(
   const outCanvas = document.createElement('canvas');
   const samplerCanvas = document.createElement('canvas');
   const demo = job.source === 'demo' ? makeDemoCanvas() : null;
-  const video = job.source === 'video' && job.videoUrl ? await openSeekVideo(job.videoUrl, signal) : null;
+  const decodedRes =
+    job.source === 'video' && job.useWebCodecsDecode && job.videoFile
+      ? await inspectAndDecodeVideo(job.videoFile)
+      : null;
+  if (decodedRes && !decodedRes.decoded) throw new Error(decodedRes.error ?? 'Failed to decode video.');
+  const decoded = decodedRes?.decoded ?? null;
+  const video =
+    job.source === 'video' && !job.useWebCodecsDecode && job.videoUrl
+      ? await openSeekVideo(job.videoUrl, signal)
+      : null;
 
   const maxEdge = job.settings.videoMaxEdge || 1080;
   try {
     if (demo) {
       renderDemoFrame(demo.ctx, 0);
       renderSourceToCanvas(demo.canvas, DEMO_WIDTH, DEMO_HEIGHT, job.settings, outCanvas, samplerCanvas, maxEdge, 1);
+    } else if (decoded) {
+      const frame = await decoded.getFrame(0);
+      if (frame) renderSourceToCanvas(frame, job.sourceW, job.sourceH, job.settings, outCanvas, samplerCanvas, maxEdge, 1);
     } else if (video) {
       await seekVideo(video, 0, signal);
       renderSourceToCanvas(video, job.sourceW, job.sourceH, job.settings, outCanvas, samplerCanvas, maxEdge, 1);
@@ -441,12 +564,15 @@ export async function exportVideo(
     let videoCodec =
       typeof VideoEncoder === 'undefined'
         ? null
-        : await getFirstEncodableVideoCodec(requestedFormat === 'mp4' ? ['avc'] : ['vp9', 'vp8'], {
+        : await getFirstEncodableVideoCodec(requestedFormat === 'mp4' ? ['avc', 'hevc'] : ['vp9', 'vp8'], {
             width,
             height,
             quality,
             frameRate: fps,
           });
+    if (videoCodec === 'hevc') {
+      notes.push('encoded as HEVC / H.265');
+    }
 
     if (!videoCodec && requestedFormat === 'mp4' && typeof VideoEncoder !== 'undefined') {
       const fallbackCodec = await getFirstEncodableVideoCodec(['vp9', 'vp8'], {
@@ -458,12 +584,16 @@ export async function exportVideo(
       if (fallbackCodec) {
         actualFormat = 'webm';
         videoCodec = fallbackCodec;
-        notes.push('H.264 encoder unavailable — exported WebM.');
+        notes.push('H.264/HEVC encoder unavailable — exported WebM.');
       }
     }
 
     if (!videoCodec) {
+      if (decoded) decoded.dispose();
       if (video) video.src = '';
+      if (decoded) {
+        throw new Error('This browser lacks WebCodecs video encoding for fallback-decoded videos.');
+      }
       const prefix = requestedFormat === 'mp4' ? 'WebCodecs unavailable — fell back to WebM.' : '';
       return await exportWithMediaRecorder(job, signal, onProgress, audioBuffer, prefix);
     }
@@ -509,6 +639,9 @@ export async function exportVideo(
           if (demo) {
             renderDemoFrame(demo.ctx, t);
             renderSourceToCanvas(demo.canvas, DEMO_WIDTH, DEMO_HEIGHT, job.settings, outCanvas, samplerCanvas, maxEdge, 1);
+          } else if (decoded) {
+            const frame = await decoded.getFrame(t);
+            if (frame) renderSourceToCanvas(frame, job.sourceW, job.sourceH, job.settings, outCanvas, samplerCanvas, maxEdge, 1);
           } else if (video) {
             await seekVideo(video, t, signal);
             renderSourceToCanvas(video, job.sourceW, job.sourceH, job.settings, outCanvas, samplerCanvas, maxEdge, 1);
@@ -537,6 +670,7 @@ export async function exportVideo(
       throw err;
     }
   } finally {
+    if (decoded) decoded.dispose();
     if (video) video.src = '';
   }
 }

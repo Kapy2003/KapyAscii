@@ -13,7 +13,7 @@ import {
   type RampId,
   type RenderSettings,
 } from './engine.ts';
-import type { ExportJob } from './export.ts';
+import type { DecodedVideo, ExportJob } from './export.ts';
 
 type SourceKind = 'demo' | 'image' | 'video';
 
@@ -24,6 +24,10 @@ interface AppState {
   sourceH: number;
   imageEl: HTMLImageElement | null;
   videoEl: HTMLVideoElement | null;
+  decodedVideo: DecodedVideo | null;
+  decodedCanvas: HTMLCanvasElement | OffscreenCanvas | null;
+  decodedFrameTime: number;
+  decodeInFlight: boolean;
   videoFile: File | null;
   videoUrl: string | null;
   videoHasAudio: boolean;
@@ -179,6 +183,10 @@ const state: AppState = {
   sourceH: DEMO_HEIGHT,
   imageEl: null,
   videoEl: null,
+  decodedVideo: null,
+  decodedCanvas: null,
+  decodedFrameTime: -1,
+  decodeInFlight: false,
   videoFile: null,
   videoUrl: null,
   videoHasAudio: false,
@@ -360,6 +368,13 @@ function clearVideo(): void {
     state.videoEl.src = '';
     state.videoEl = null;
   }
+  if (state.decodedVideo) {
+    state.decodedVideo.dispose();
+    state.decodedVideo = null;
+  }
+  state.decodedCanvas = null;
+  state.decodedFrameTime = -1;
+  state.decodeInFlight = false;
   if (state.videoUrl) {
     URL.revokeObjectURL(state.videoUrl);
     state.videoUrl = null;
@@ -453,6 +468,42 @@ function loadImageFile(file: File): void {
   img.src = url;
 }
 
+async function tryWebCodecsVideo(file: File): Promise<void> {
+  try {
+    const { inspectAndDecodeVideo } = await import('./export.ts');
+    const res = await inspectAndDecodeVideo(file);
+    if (!res.decoded) {
+      showToast(res.error ?? 'Could not decode that video format in this browser.', 5200);
+      return;
+    }
+
+    clearVideo();
+    clearImage();
+    state.decodedVideo = res.decoded;
+    state.videoFile = file;
+    state.source = 'video';
+    state.sourceName = stripExt(file.name) || 'video';
+    state.sourceW = res.decoded.width;
+    state.sourceH = res.decoded.height;
+    state.duration = res.decoded.duration;
+    state.videoHasAudio = res.decoded.hasAudio;
+    state.demoTime = 0;
+    state.playing = true;
+    state.decodedCanvas = await res.decoded.getFrame(0);
+    state.decodedFrameTime = 0;
+    syncAudioPreview(true);
+    updateSourceLabel();
+    updateControlsUI();
+    dirty = true;
+    const codecLabel = res.decoded.codec === 'hevc' ? 'HEVC / H.265' : res.decoded.codec.toUpperCase();
+    const audioNote = res.decoded.hasAudio && !state.attachedAudioFile ? ' · original audio included on export' : '';
+    showToast(`Loaded via WebCodecs (${codecLabel})${audioNote}.`, 3800);
+  } catch (err) {
+    console.error(err);
+    showToast('Could not decode that video format in this browser.', 4000);
+  }
+}
+
 function loadVideoFile(file: File): void {
   const url = URL.createObjectURL(file);
   const video = document.createElement('video');
@@ -460,8 +511,24 @@ function loadVideoFile(file: File): void {
   video.playsInline = true;
   video.crossOrigin = 'anonymous';
   video.loop = state.loop;
+  let fellBack = false;
+
+  const fallbackToWebCodecs = () => {
+    if (fellBack) return;
+    fellBack = true;
+    video.onloadedmetadata = null;
+    video.onerror = null;
+    video.src = '';
+    URL.revokeObjectURL(url);
+    void tryWebCodecsVideo(file);
+  };
 
   video.onloadedmetadata = () => {
+    // Some browsers silently play AAC audio from HEVC/H.265 MP4s with videoWidth === 0.
+    if (video.videoWidth === 0 || video.videoHeight === 0) {
+      fallbackToWebCodecs();
+      return;
+    }
     clearVideo();
     clearImage();
     state.videoEl = video;
@@ -469,8 +536,8 @@ function loadVideoFile(file: File): void {
     state.videoUrl = url;
     state.source = 'video';
     state.sourceName = stripExt(file.name) || 'video';
-    state.sourceW = video.videoWidth || 640;
-    state.sourceH = video.videoHeight || 360;
+    state.sourceW = video.videoWidth;
+    state.sourceH = video.videoHeight;
     state.duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
     state.videoHasAudio = detectVideoHasAudio(video);
     state.playing = true;
@@ -485,10 +552,7 @@ function loadVideoFile(file: File): void {
     dirty = true;
   };
 
-  video.onerror = () => {
-    URL.revokeObjectURL(url);
-    showToast('Could not decode that video format in this browser.');
-  };
+  video.onerror = fallbackToWebCodecs;
 
   video.onended = () => {
     if (!state.loop) {
@@ -662,8 +726,28 @@ function activeMediaSource(): CanvasImageSource | null {
     return demoCanvas;
   }
   if (state.source === 'image') return state.imageEl;
+  if (state.source === 'video' && state.decodedVideo) return state.decodedCanvas;
   if (state.source === 'video' && state.videoEl && state.videoEl.readyState >= 2) return state.videoEl;
   return null;
+}
+
+function requestDecodedFrame(timeSec: number): void {
+  if (!state.decodedVideo || state.decodeInFlight) return;
+  if (Math.abs(timeSec - state.decodedFrameTime) < 0.02) return;
+  const activeDecoder = state.decodedVideo;
+  state.decodeInFlight = true;
+  void activeDecoder
+    .getFrame(timeSec)
+    .then((canvas) => {
+      if (state.decodedVideo !== activeDecoder || !canvas) return;
+      state.decodedCanvas = canvas;
+      state.decodedFrameTime = timeSec;
+      dirty = true;
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (state.decodedVideo === activeDecoder) state.decodeInFlight = false;
+    });
 }
 
 function renderPreview(): void {
@@ -694,7 +778,12 @@ function tick(now: number): void {
   lastTick = now;
 
   if (state.exportAbort === null) {
-    if ((state.source === 'demo' || (state.source === 'image' && state.attachedAudioFile)) && state.playing) {
+    const useClock =
+      state.source === 'demo' ||
+      (state.source === 'image' && Boolean(state.attachedAudioFile)) ||
+      (state.source === 'video' && Boolean(state.decodedVideo));
+
+    if (useClock && state.playing) {
       const limit = state.source === 'demo' ? DEMO_DURATION : state.duration;
       state.demoTime += dt * state.speed;
       if (state.loop) {
@@ -708,6 +797,10 @@ function tick(now: number): void {
       if (state.source === 'demo') dirty = true;
     } else if (state.source === 'video' && state.playing && state.videoEl && !state.videoEl.paused) {
       dirty = true;
+    }
+
+    if (state.source === 'video' && state.decodedVideo) {
+      requestDecodedFrame(state.demoTime);
     }
 
     if (dirty) {
@@ -739,8 +832,9 @@ function buildExportJob(): ExportJob {
     imageEl: state.imageEl,
     videoFile: state.videoFile,
     videoUrl: state.videoUrl,
+    useWebCodecsDecode: Boolean(state.decodedVideo),
     demoTime: state.demoTime,
-    videoTime: state.videoEl ? state.videoEl.currentTime : 0,
+    videoTime: state.videoEl ? state.videoEl.currentTime : state.demoTime,
     duration: state.source === 'demo' ? DEMO_DURATION : state.duration,
     fps: state.exportFps,
     settings: { ...state.settings },
