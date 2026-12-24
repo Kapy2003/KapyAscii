@@ -103,7 +103,12 @@ const groupPhrase = el<HTMLDivElement>('group-phrase');
 const inpPhrase = el<HTMLTextAreaElement>('inp-phrase');
 const valPhraseLen = el<HTMLSpanElement>('val-phrase-len');
 const btnLoadTxt = el<HTMLButtonElement>('btn-load-txt');
+const btnWorldPhrase = el<HTMLButtonElement>('btn-world-phrase');
 const btnClearPhrase = el<HTMLButtonElement>('btn-clear-phrase');
+
+// Verified offline greetings across 20 living writing systems.
+const WORLD_PHRASE =
+  'hello hola bonjour ciao olá hallo salut hej hei moikka cześć ahoj szia bună merhaba habari sawubona halo selamat xin chào kumusta aloha γεια привет вітаю здравей сәлем שלום مرحبا سلام آداب नमस्ते नमस्कार নমস্কার ਨਮਸਤੇ வணக்கம் నమస్కారం ನಮಸ್ಕಾರ നമസ്കാരം สวัสดี გამარჯობა բարև ሰላም 안녕 こんにちは ハロー 你好';
 const rngCutoff = el<HTMLInputElement>('rng-cutoff');
 const valCutoff = el<HTMLSpanElement>('val-cutoff');
 
@@ -824,7 +829,8 @@ async function runExport(
       exportStatus.textContent = text;
       exportProgress.style.width = `${Math.max(0, Math.min(100, pct * 100)).toFixed(1)}%`;
     });
-    showToast(note || `${label} saved.`);
+    const ms = note && note.includes('(') ? 6500 : 2800;
+    showToast(note || `${label} saved.`, ms);
   } catch (err) {
     if (abort.signal.aborted) {
       showToast(`${label} canceled.`);
@@ -900,6 +906,14 @@ btnDemo.addEventListener('click', switchToDemo);
 btnAttachAudio.addEventListener('click', () => audioInput.click());
 btnRemoveAudio.addEventListener('click', clearAttachedAudio);
 btnLoadTxt.addEventListener('click', () => txtInput.click());
+btnWorldPhrase.addEventListener('click', () => {
+  state.settings.phrase = WORLD_PHRASE;
+  state.settings.mode = 'phrase';
+  inpPhrase.value = WORLD_PHRASE;
+  updateControlsUI();
+  dirty = true;
+  showToast('Loaded multilingual greetings (40+ languages / 20 scripts).');
+});
 btnClearPhrase.addEventListener('click', () => {
   state.settings.phrase = '';
   inpPhrase.value = '';

@@ -6,6 +6,7 @@ import {
   frameToText,
   getSampleDimensions,
   sanitizePhrase,
+  segmentGraphemes,
   type RenderSettings,
 } from '../src/engine.ts';
 
@@ -118,42 +119,47 @@ function solidPixels(w: number, h: number, r: number, g: number, b: number): Uin
   assert.equal(buildAsciiFrame(botRight, 1, 1, s).chars[0], '\u2880');
 }
 
-// 7. Repeat-phrase aligns to grid, wraps, and blanks below cutoff.
+// 7. Phrase mode keeps full words/sentences intact at randomized deterministic row positions.
 {
   const s: RenderSettings = {
     ...DEFAULT_SETTINGS,
     mode: 'phrase',
     useColor: false,
-    phrase: 'HI!',
+    phrase: 'I love you',
     phraseCutoff: 0.5,
     contrast: 0,
     brightness: 0,
   };
-  const px = new Uint8ClampedArray([
-    0, 0, 0, 255,       // below cutoff -> blank
-    255, 255, 255, 255, // index 1 -> 'I' (grid-aligned!)
-    255, 255, 255, 255, // index 2 -> '!'
-    255, 255, 255, 255, // index 3 -> wraps to 'H'
-  ]);
-  const frame = buildAsciiFrame(px, 4, 1, s);
-  assert.equal(frame.chars.join(''), ' I!H');
+  const px = solidPixels(48, 4, 255, 255, 255);
+  const run1 = buildAsciiFrame(px, 48, 4, s);
+  const run2 = buildAsciiFrame(px, 48, 4, s);
+  const text1 = frameToText(run1);
+  assert.equal(text1, frameToText(run2), 'Phrase placement must be deterministic');
+  const rows = text1.split('\n');
+  for (const row of rows) {
+    assert.ok(row.includes('I love you'), `Expected intact phrase in row: "${row}"`);
+  }
+  const starts = new Set(rows.map((r) => r.indexOf('I love you')));
+  assert.ok(starts.size > 1, 'Expected randomized starting positions across rows');
 }
 
-// 8. Phrase sanitization collapses newlines/tabs so Canvas never draws missing-glyph boxes.
+// 8. Phrase sanitization and multi-line/grapheme intactness keep Indic/Arabic marks unbroken.
 {
   assert.equal(sanitizePhrase('line1\r\n\tline2   line3'), 'line1 line2 line3');
   assert.equal(sanitizePhrase(''), 'kapascii ');
+  const devanagari = segmentGraphemes('नमस्ते');
+  assert.ok(devanagari.length <= 4, `Expected intact graphemes for नमस्ते, got ${devanagari.join('|')}`);
   const s: RenderSettings = {
     ...DEFAULT_SETTINGS,
     mode: 'phrase',
     useColor: false,
-    phrase: 'A\nB\tC',
+    phrase: 'नमस्ते\n你好',
     phraseCutoff: 0,
     contrast: 0,
     brightness: 0,
   };
-  const frame = buildAsciiFrame(solidPixels(5, 1, 255, 255, 255), 5, 1, s);
-  assert.equal(frame.chars.join(''), 'A B C');
+  const text = frameToText(buildAsciiFrame(solidPixels(32, 4, 255, 255, 255), 32, 4, s));
+  assert.ok(text.includes('नमस्ते') || text.includes('你好'), `Expected intact script word in output:\n${text}`);
 }
 
 console.log('check-engine: all 8 assertion groups passed');

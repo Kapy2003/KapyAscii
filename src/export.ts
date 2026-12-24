@@ -379,28 +379,36 @@ async function prepareAudioBuffer(
   loopAudio: boolean,
 ): Promise<{ buffer: AudioBuffer | null; warning: string | null }> {
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) {
+  if (!AudioCtx || typeof OfflineAudioContext === 'undefined') {
     return { buffer: null, warning: 'Web Audio unavailable; exported without audio.' };
   }
 
+  // Resample to 48 kHz stereo so both AAC and Opus WebCodecs encoders always accept the buffer.
+  const targetRate = 48000;
   const ctx = new AudioCtx();
   try {
     const raw = await file.arrayBuffer();
     const decoded = await ctx.decodeAudioData(raw.slice(0));
-    const totalSamples = Math.max(1, Math.round(durationSec * decoded.sampleRate));
-    const out = ctx.createBuffer(decoded.numberOfChannels, totalSamples, decoded.sampleRate);
-    const startSample = Math.max(0, Math.floor(offsetSec * decoded.sampleRate));
-
-    for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
-      const src = decoded.getChannelData(ch);
-      const dst = out.getChannelData(ch);
-      if (src.length === 0) continue;
-      for (let i = 0; i < totalSamples; i++) {
-        const srcIdx = loopAudio ? (startSample + i) % src.length : startSample + i;
-        dst[i] = srcIdx < src.length ? src[srcIdx] * volume : 0;
-      }
+    const outFrames = Math.max(1, Math.round(durationSec * targetRate));
+    const offline = new OfflineAudioContext(2, outFrames, targetRate);
+    const srcNode = offline.createBufferSource();
+    srcNode.buffer = decoded;
+    srcNode.loop = loopAudio;
+    const gain = offline.createGain();
+    gain.gain.value = volume;
+    srcNode.connect(gain);
+    gain.connect(offline.destination);
+    const safeOffset =
+      decoded.duration > 0
+        ? loopAudio
+          ? Math.max(0, offsetSec) % decoded.duration
+          : Math.max(0, offsetSec)
+        : 0;
+    if (loopAudio || safeOffset < decoded.duration) {
+      srcNode.start(0, safeOffset);
     }
-    return { buffer: out, warning: null };
+    const rendered = await offline.startRendering();
+    return { buffer: rendered, warning: null };
   } catch {
     return { buffer: null, warning: 'Audio track could not be decoded; exported video only.' };
   } finally {
@@ -445,6 +453,7 @@ async function exportWithMediaRecorder(
   let audioSrc: AudioBufferSourceNode | null = null;
   if (audioBuffer) {
     audioCtx = new AudioContext();
+    await audioCtx.resume().catch(() => {});
     const dest = audioCtx.createMediaStreamDestination();
     audioSrc = audioCtx.createBufferSource();
     audioSrc.buffer = audioBuffer;
@@ -636,7 +645,7 @@ export async function exportVideo(
       const audioCodec =
         typeof AudioEncoder === 'undefined'
           ? null
-          : await getFirstEncodableAudioCodec(actualFormat === 'mp4' ? ['aac'] : ['opus'], {
+          : await getFirstEncodableAudioCodec(actualFormat === 'mp4' ? ['aac', 'opus'] : ['opus'], {
               numberOfChannels: audioBuffer.numberOfChannels,
               sampleRate: audioBuffer.sampleRate,
               quality: new Quality('high'),

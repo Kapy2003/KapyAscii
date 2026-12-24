@@ -309,6 +309,17 @@ export function isColorActive(settings: RenderSettings): boolean {
   return settings.mode === 'color' || (settings.mode !== 'mono' && settings.useColor);
 }
 
+const graphemeSegmenter =
+  typeof Intl !== 'undefined' && 'Segmenter' in Intl
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
+/** Splits text into user-perceived grapheme clusters so Indic/Arabic/Thai marks never orphan. */
+export function segmentGraphemes(text: string): string[] {
+  if (!graphemeSegmenter) return Array.from(text);
+  return Array.from(graphemeSegmenter.segment(text), (s) => s.segment);
+}
+
 /** Collapses line breaks and tabs so Canvas 2D never renders missing-glyph boxes in Phrase mode. */
 export function sanitizePhrase(raw: string): string {
   const cleaned = raw.replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ');
@@ -453,30 +464,60 @@ export function buildAsciiFrame(
     return { cols, rows, chars, textChars: null, fg, bg: null, hasBg: null, uniformTint: !settings.useColor };
   }
 
-  // Repeat-phrase mode: grid-aligned characters, blank below cutoff, shaded above.
-  const phrase = sanitizePhrase(settings.phrase);
+  // Phrase mode: keep words/sentences intact and randomize horizontal positions deterministically.
+  chars.fill(' ');
+  const raw = settings.phrase.trim();
+  const lines = raw
+    ? raw
+        .split(/\r?\n/)
+        .map((line) => line.replace(/\t+/g, ' ').replace(/ {2,}/g, ' ').trim())
+        .filter((line) => line.length > 0)
+    : [];
+  const rawParts =
+    lines.length === 0 ? ['kapascii'] : lines.length > 1 || lines[0].length <= 48 ? lines : lines[0].split(/\s+/);
+  const tokens = rawParts.map((part) => segmentGraphemes(part)).filter((g) => g.length > 0);
+
+  const hash = (a: number, b: number): number => {
+    let h = (Math.imul(a + 1, 374761393) + Math.imul(b + 1, 668265263)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return (h ^ (h >>> 16)) >>> 0;
+  };
+
   const cutoff = clamp01(settings.phraseCutoff);
   const span = Math.max(0.05, 1 - cutoff);
   for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < cols; x++) {
-      const i = y * cols + x;
-      const p3 = i * 3;
-      const v = clamp01(lum[i] + ditherOffset(x, y, settings.detail));
-      if (v < cutoff) {
-        chars[i] = ' ';
-        fg[p3] = bgRgb[0];
-        fg[p3 + 1] = bgRgb[1];
-        fg[p3 + 2] = bgRgb[2];
-        continue;
+    const first = tokens[hash(0, y) % tokens.length];
+    const startX = first.length < cols ? hash(1, y) % Math.max(1, Math.min(cols - first.length, first.length + 6)) : 0;
+    let x = startX;
+    let firstPass = true;
+    while (x < cols) {
+      const tok = firstPass ? first : tokens[hash(x, y + 7) % tokens.length];
+      firstPass = false;
+      const drawX = tok.length >= cols ? 0 : x;
+      if (tok.length < cols && drawX + tok.length > cols) break;
+      const count = Math.min(tok.length, cols);
+      for (let k = 0; k < count; k++) {
+        const cx = drawX + k;
+        const i = y * cols + cx;
+        const p3 = i * 3;
+        const v = clamp01(lum[i] + ditherOffset(cx, y, settings.detail));
+        if (v < cutoff) {
+          fg[p3] = bgRgb[0];
+          fg[p3 + 1] = bgRgb[1];
+          fg[p3 + 2] = bgRgb[2];
+          continue;
+        }
+        chars[i] = tok[k];
+        const shade = Math.min(1, Math.max(0.18, (v - cutoff) / span));
+        const baseR = settings.useColor ? rgb[p3] : tintRgb[0];
+        const baseG = settings.useColor ? rgb[p3 + 1] : tintRgb[1];
+        const baseB = settings.useColor ? rgb[p3 + 2] : tintRgb[2];
+        fg[p3] = clampByte(bgRgb[0] + (baseR - bgRgb[0]) * shade);
+        fg[p3 + 1] = clampByte(bgRgb[1] + (baseG - bgRgb[1]) * shade);
+        fg[p3 + 2] = clampByte(bgRgb[2] + (baseB - bgRgb[2]) * shade);
       }
-      chars[i] = phrase[i % phrase.length];
-      const shade = Math.min(1, Math.max(0.18, (v - cutoff) / span));
-      const baseR = settings.useColor ? rgb[p3] : tintRgb[0];
-      const baseG = settings.useColor ? rgb[p3 + 1] : tintRgb[1];
-      const baseB = settings.useColor ? rgb[p3 + 2] : tintRgb[2];
-      fg[p3] = clampByte(bgRgb[0] + (baseR - bgRgb[0]) * shade);
-      fg[p3 + 1] = clampByte(bgRgb[1] + (baseG - bgRgb[1]) * shade);
-      fg[p3 + 2] = clampByte(bgRgb[2] + (baseB - bgRgb[2]) * shade);
+      if (tok.length >= cols) break;
+      x = drawX + tok.length + 1 + (hash(drawX + 3, y + 13) % 4);
     }
   }
   return { cols, rows, chars, textChars: null, fg, bg: null, hasBg: null, uniformTint: false };
