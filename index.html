@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>kapascii — ASCII Studio</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%230a0a0a'/%3E%3Crect x='2' y='2' width='20' height='20' rx='2.5' fill='none' stroke='%23ededec' stroke-opacity='.38' stroke-width='1.4'/%3E%3Crect x='6' y='6' width='2.4' height='12' fill='%23ededec'/%3E%3Crect x='10' y='10.8' width='2.4' height='2.4' fill='%23ededec'/%3E%3Crect x='12.8' y='8.4' width='2.4' height='2.4' fill='%23ededec'/%3E%3Crect x='15.4' y='6' width='2.4' height='2.4' fill='%23ededec'/%3E%3Crect x='12.8' y='13.2' width='2.4' height='2.4' fill='%23ededec'/%3E%3Crect x='15.4' y='15.6' width='2.4' height='2.4' fill='%23ededec'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="Convert photos and videos into crisp monochrome, color, block, Braille, and typography ASCII art in the browser."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-logo" type="button" class="logo-btn" title="About / Quick Start">
+            <svg class="logo-mark" viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
+              <rect x="1.5" y="1.5" width="21" height="21" rx="2.5" stroke="currentColor" stroke-width="1.4" opacity="0.4" />
+              <rect x="6" y="6" width="2.4" height="12" fill="currentColor" />
+              <rect x="10" y="10.8" width="2.4" height="2.4" fill="currentColor" />
+              <rect x="12.8" y="8.4" width="2.4" height="2.4" fill="currentColor" />
+              <rect x="15.4" y="6" width="2.4" height="2.4" fill="currentColor" />
+              <rect x="12.8" y="13.2" width="2.4" height="2.4" fill="currentColor" />
+              <rect x="15.4" y="15.6" width="2.4" height="2.4" fill="currentColor" />
+            </svg>
+            <span class="wordmark">kapascii</span>
+          </button>
+          <span class="sep" aria-hidden="true"></span>
+          <span id="source-label" class="source-label">Demo · 4.0s loop</span>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="btn-upload" type="button" class="btn">Upload</button>
+          <button id="btn-demo" type="button" class="btn" aria-pressed="true">Demo</button>
+          <span class="sep" aria-hidden="true"></span>
+          <div class="export-group" role="group" aria-label="Export">
+            <button id="btn-copy-txt" type="button" class="btn">Copy TXT</button>
+            <button id="btn-exp-txt" type="button" class="btn">TXT</button>
+            <button id="btn-exp-png" type="button" class="btn">PNG</button>
+            <button id="btn-exp-gif" type="button" class="btn">GIF</button>
+            <button id="btn-exp-webm" type="button" class="btn">WebM</button>
+            <button id="btn-exp-mp4" type="button" class="btn btn-primary">MP4</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="stage-column" aria-label="Preview">
+          <div id="stage-wrap" class="stage-wrap">
+            <canvas id="stage-canvas" aria-label="ASCII preview canvas"></canvas>
+            <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+          </div>
+
+          <div id="export-bar" class="export-bar" role="status" aria-live="polite" hidden>
+            <span id="export-status" class="export-status">Preparing…</span>
+            <div class="progress-track">
+              <div id="export-progress" class="progress-fill"></div>
+            </div>
+            <button id="btn-cancel-export" type="button" class="btn btn-sm">Cancel</button>
+          </div>
+
+          <div class="transport">
+            <div id="transport-media" class="transport-media">
+              <button
+                id="btn-play"
+                type="button"
+                class="icon-btn"
+                aria-label="Pause"
+                title="Play / Pause (Space)"
+              >
+                <svg id="icon-pause" width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+                  <rect x="2.5" y="2" width="3" height="10" />
+                  <rect x="8.5" y="2" width="3" height="10" />
+                </svg>
+                <svg id="icon-play" width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true" hidden>
+                  <polygon points="3,1.8 12,7 3,12.2" />
+                </svg>
+              </button>
+
+              <span id="timecode" class="timecode">00:00.0 / 00:04.0</span>
+
+              <input
+                id="scrub"
+                type="range"
+                min="0"
+                max="4"
+                step="0.01"
+                value="0"
+                aria-label="Seek timeline"
+                class="scrub"
+              />
+
+              <button id="btn-loop" type="button" class="btn btn-sm" aria-pressed="true">Loop</button>
+
+              <label class="inline-select">
+                <span>Speed</span>
+                <select id="sel-speed" aria-label="Playback speed">
+                  <option value="0.5">0.5×</option>
+                  <option value="1" selected>1×</option>
+                  <option value="1.5">1.5×</option>
+                  <option value="2">2×</option>
+                </select>
+              </label>
+
+              <label class="inline-select">
+                <span>FPS</span>
+                <select id="sel-fps" aria-label="Export frame rate">
+                  <option value="12">12</option>
+                  <option value="15">15</option>
+                  <option value="24" selected>24</option>
+                  <option value="30">30</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="transport-photo" class="transport-photo" hidden>
+              <span id="photo-meta" class="timecode"></span>
+              <span class="hint">Paste (Ctrl+V) or drop a photo, video, audio, or .txt file anywhere</span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="inspector" aria-label="Controls">
+          <div class="panel-section">
+            <div class="section-title">Mode</div>
+            <div class="segmented" role="group" aria-label="ASCII mode">
+              <button type="button" data-mode="mono" aria-pressed="false">Mono</button>
+              <button type="button" data-mode="color" aria-pressed="true">Color</button>
+              <button type="button" data-mode="blocks" aria-pressed="false">Blocks</button>
+              <button type="button" data-mode="braille" aria-pressed="false">Braille</button>
+              <button type="button" data-mode="phrase" aria-pressed="false">Phrase</button>
+            </div>
+
+            <div class="field-col">
+              <span>Presets</span>
+              <div class="segmented segmented-4" role="group" aria-label="Quick presets">
+                <button type="button" data-preset="editorial" title="Monochrome bone editorial">Mono</button>
+                <button type="button" data-preset="amber" title="Warm amber phosphor terminal">Amber</button>
+                <button type="button" data-preset="braille" title="Edge-boosted Braille portrait">Sharp</button>
+                <button type="button" data-preset="poster" title="Dual-color half-block poster">Poster</button>
+              </div>
+            </div>
+
+            <div id="row-ramp" class="field-row" hidden>
+              <label for="sel-ramp">Ramp</label>
+              <select id="sel-ramp">
+                <option value="standard" selected>Standard</option>
+                <option value="dense">Dense</option>
+                <option value="minimal">Minimal</option>
+              </select>
+            </div>
+
+            <div id="row-palette" class="field-row" hidden>
+              <span>Palette</span>
+              <div class="segmented segmented-2" role="group" aria-label="Color palette">
+                <button type="button" id="btn-pal-tint" aria-pressed="false">Tint</button>
+                <button type="button" id="btn-pal-color" aria-pressed="true">Original</button>
+              </div>
+            </div>
+
+            <div id="group-phrase" class="stack-sm" hidden>
+              <div class="field-col">
+                <div class="slider-head">
+                  <label for="inp-phrase">Text source</label>
+                  <span id="val-phrase-len" class="val-muted">9 chars</span>
+                </div>
+                <textarea
+                  id="inp-phrase"
+                  rows="3"
+                  placeholder="Type or paste words, lyrics, code, or drop a .txt file…"
+                >kapascii </textarea>
+              </div>
+              <div class="mini-actions">
+                <button id="btn-load-txt" type="button" class="btn btn-sm">Load .txt</button>
+                <button id="btn-clear-phrase" type="button" class="btn btn-sm">Clear</button>
+              </div>
+              <div class="slider-row">
+                <div class="slider-head">
+                  <label for="rng-cutoff">Cutoff</label>
+                  <span id="val-cutoff" class="val">14%</span>
+                </div>
+                <input id="rng-cutoff" type="range" min="0" max="85" step="1" value="14" />
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-head">
+              <div class="section-title">Look</div>
+              <button id="btn-reset-look" type="button" class="link-btn">Reset</button>
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="rng-cols">Columns</label>
+                <span id="val-cols" class="val">110</span>
+              </div>
+              <input id="rng-cols" type="range" min="24" max="220" step="2" value="110" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="rng-contrast">Contrast</label>
+                <span id="val-contrast" class="val">18</span>
+              </div>
+              <input id="rng-contrast" type="range" min="-100" max="100" step="1" value="18" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="rng-brightness">Brightness</label>
+                <span id="val-brightness" class="val">0</span>
+              </div>
+              <input id="rng-brightness" type="range" min="-100" max="100" step="1" value="0" />
+            </div>
+
+            <div id="row-saturation" class="slider-row">
+              <div class="slider-head">
+                <label for="rng-saturation">Saturation</label>
+                <span id="val-saturation" class="val">115%</span>
+              </div>
+              <input id="rng-saturation" type="range" min="0" max="200" step="5" value="115" />
+            </div>
+
+            <div class="field-row">
+              <label for="sel-detail">Detail</label>
+              <select id="sel-detail">
+                <option value="none" selected>None</option>
+                <option value="bayer">Bayer 4×4</option>
+                <option value="edge">Edge boost</option>
+              </select>
+            </div>
+
+            <div class="field-row">
+              <label for="chk-invert">Invert</label>
+              <button id="chk-invert" type="button" class="toggle" role="switch" aria-checked="false"></button>
+            </div>
+
+            <div class="color-stack">
+              <div class="slider-head">
+                <span class="sub-label">Colors</span>
+                <button id="btn-swap-colors" type="button" class="link-btn" title="Swap background and tint">Swap</button>
+              </div>
+              <div class="color-grid">
+                <div class="color-field">
+                  <label for="col-bg">Background</label>
+                  <div class="color-input">
+                    <input id="col-bg" type="color" value="#0a0a0a" />
+                    <input id="hex-bg" type="text" value="#0a0a0a" maxlength="7" aria-label="Background hex" />
+                  </div>
+                </div>
+                <div class="color-field">
+                  <label for="col-tint">Tint</label>
+                  <div class="color-input">
+                    <input id="col-tint" type="color" value="#ededec" />
+                    <input id="hex-tint" type="text" value="#ededec" maxlength="7" aria-label="Tint hex" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-title">Type</div>
+
+            <div class="field-row">
+              <label for="sel-font">Font</label>
+              <select id="sel-font">
+                <option value="jetbrains" selected>JetBrains Mono</option>
+                <option value="ibm">IBM Plex Mono</option>
+                <option value="system">System Mono</option>
+              </select>
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="rng-fontsize">Size</label>
+                <span id="val-fontsize" class="val">12px</span>
+              </div>
+              <input id="rng-fontsize" type="range" min="6" max="28" step="1" value="12" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="rng-tracking">Tracking</label>
+                <span id="val-tracking" class="val">0px</span>
+              </div>
+              <input id="rng-tracking" type="range" min="-2" max="8" step="0.5" value="0" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="rng-leading">Leading</label>
+                <span id="val-leading" class="val">1.00</span>
+              </div>
+              <input id="rng-leading" type="range" min="0.75" max="1.6" step="0.05" value="1" />
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-title">Output</div>
+
+            <div class="field-col">
+              <span>Frame</span>
+              <div class="segmented segmented-4" role="group" aria-label="Frame aspect ratio">
+                <button type="button" data-frame="original" aria-pressed="true">Orig</button>
+                <button type="button" data-frame="1:1" aria-pressed="false">1:1</button>
+                <button type="button" data-frame="9:16" aria-pressed="false">9:16</button>
+                <button type="button" data-frame="16:9" aria-pressed="false">16:9</button>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <span>PNG scale</span>
+              <div class="segmented segmented-2" role="group" aria-label="PNG export scale">
+                <button type="button" data-scale="1" aria-pressed="true">1×</button>
+                <button type="button" data-scale="2" aria-pressed="false">2×</button>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <span>Video res</span>
+              <div class="segmented segmented-2" role="group" aria-label="Video export max resolution">
+                <button type="button" data-video-res="720" aria-pressed="false">720p</button>
+                <button type="button" data-video-res="1080" aria-pressed="true">1080p</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-title">Audio</div>
+
+            <div id="row-keep-audio" class="field-row">
+              <label for="chk-keep-audio">Keep video audio</label>
+              <button id="chk-keep-audio" type="button" class="toggle" role="switch" aria-checked="true"></button>
+            </div>
+
+            <div class="audio-attach">
+              <button id="btn-attach-audio" type="button" class="btn btn-full">Attach audio file</button>
+              <div id="audio-track" class="audio-track" hidden>
+                <span id="audio-name" class="audio-name"></span>
+                <button id="btn-remove-audio" type="button" class="icon-btn-sm" aria-label="Remove audio">×</button>
+              </div>
+            </div>
+
+            <div class="field-col">
+              <label for="inp-yt">YouTube link or track search</label>
+              <div class="yt-row">
+                <input
+                  id="inp-yt"
+                  type="text"
+                  placeholder="Paste URL or song name…"
+                  autocomplete="off"
+                />
+                <button id="btn-yt-go" type="button" class="btn">Go</button>
+              </div>
+            </div>
+
+            <div id="yt-preview" class="yt-preview" hidden>
+              <div class="yt-head">
+                <span class="yt-note">Preview only · attach file for MP4/WebM</span>
+                <button id="btn-yt-close" type="button" class="icon-btn-sm" aria-label="Close YouTube preview">×</button>
+              </div>
+              <iframe
+                id="yt-frame"
+                title="YouTube audio preview"
+                loading="lazy"
+                referrerpolicy="strict-origin-when-cross-origin"
+                allow="autoplay; encrypted-media; picture-in-picture"
+                allowfullscreen
+              ></iframe>
+            </div>
+
+            <div id="row-photo-dur" class="slider-row" hidden>
+              <div class="slider-head">
+                <label for="rng-photo-dur">Clip length</label>
+                <span id="val-photo-dur" class="val">10s</span>
+              </div>
+              <input id="rng-photo-dur" type="range" min="1" max="60" step="1" value="10" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="rng-volume">Volume</label>
+                <span id="val-volume" class="val">100%</span>
+              </div>
+              <input id="rng-volume" type="range" min="0" max="100" step="1" value="100" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="rng-offset">Offset</label>
+                <span id="val-offset" class="val">0.0s</span>
+              </div>
+              <input id="rng-offset" type="range" min="0" max="60" step="0.1" value="0" />
+            </div>
+
+            <a
+              class="audio-link"
+              href="https://www.youtube.com/audiolibrary"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Free tracks: YouTube Audio Library ↗
+            </a>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <div id="splash" class="splash-overlay" role="dialog" aria-modal="true" aria-labelledby="splash-title">
+      <div class="splash-card">
+        <div class="splash-brand">
+          <svg viewBox="0 0 24 24" width="44" height="44" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="21" height="21" rx="2.5" stroke="currentColor" stroke-width="1.2" opacity="0.4" />
+            <rect x="6" y="6" width="2.4" height="12" fill="currentColor" />
+            <rect x="10" y="10.8" width="2.4" height="2.4" fill="currentColor" />
+            <rect x="12.8" y="8.4" width="2.4" height="2.4" fill="currentColor" />
+            <rect x="15.4" y="6" width="2.4" height="2.4" fill="currentColor" />
+            <rect x="12.8" y="13.2" width="2.4" height="2.4" fill="currentColor" />
+            <rect x="15.4" y="15.6" width="2.4" height="2.4" fill="currentColor" />
+          </svg>
+          <h1 id="splash-title" class="splash-title">kapascii</h1>
+          <p class="splash-sub">Turn any photo or video into crisp ASCII art.</p>
+        </div>
+
+        <ol class="splash-steps">
+          <li><span>01</span>Drop, paste, or upload a photo or video</li>
+          <li><span>02</span>Pick Mono, Color, Blocks, Braille, or custom Text</li>
+          <li><span>03</span>Export sharp PNG, TXT, GIF, WebM, or MP4</li>
+        </ol>
+
+        <div class="splash-actions">
+          <button id="btn-splash-upload" type="button" class="btn btn-primary btn-lg">Upload photo / video</button>
+          <button id="btn-splash-demo" type="button" class="btn btn-lg">Try live demo</button>
+        </div>
+
+        <label class="splash-skip">
+          <input id="chk-hide-splash" type="checkbox" />
+          <span>Skip on next visit</span>
+        </label>
+      </div>
+    </div>
+
+    <div id="drop-overlay" class="drop-overlay" hidden>
+      <div class="drop-frame">Drop photo, video, audio, or .txt</div>
+    </div>
+
+    <input
+      id="file-input"
+      type="file"
+      accept="image/*,video/*,audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac,.txt,.md,.csv,.log,text/plain"
+      hidden
+    />
+    <input id="audio-input" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac" hidden />
+    <input id="txt-input" type="file" accept=".txt,.md,.csv,.log,text/plain" hidden />
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
