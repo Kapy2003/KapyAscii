@@ -473,7 +473,7 @@ async function tryWebCodecsVideo(file: File): Promise<void> {
     const { inspectAndDecodeVideo } = await import('./export.ts');
     const res = await inspectAndDecodeVideo(file);
     if (!res.decoded) {
-      showToast(res.error ?? 'Could not decode that video format in this browser.', 5200);
+      showToast(res.error ?? 'Could not decode that video format in this browser.', 6500);
       return;
     }
 
@@ -509,7 +509,6 @@ function loadVideoFile(file: File): void {
   const video = document.createElement('video');
   video.preload = 'auto';
   video.playsInline = true;
-  video.crossOrigin = 'anonymous';
   video.loop = state.loop;
   let fellBack = false;
 

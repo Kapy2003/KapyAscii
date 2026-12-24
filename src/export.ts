@@ -53,15 +53,38 @@ export async function inspectAndDecodeVideo(file: File): Promise<InspectVideoRes
       return { codec: null, decoded: null, error: 'No video track found in that file.' };
     }
     const codec = await track.getCodec();
-    const canDecode = typeof VideoDecoder !== 'undefined' && (await track.canDecode());
+    let canDecode = typeof VideoDecoder !== 'undefined' && (await track.canDecode());
+    let useSoftware = false;
+    if (!canDecode && typeof VideoDecoder !== 'undefined') {
+      const cfg = await track.getDecoderConfig();
+      if (cfg) {
+        try {
+          const sw = await VideoDecoder.isConfigSupported({ ...cfg, hardwareAcceleration: 'prefer-software' });
+          if (sw.supported) {
+            canDecode = true;
+            useSoftware = true;
+          }
+        } catch {
+          // ignore unsupported software probe
+        }
+      }
+    }
     if (!canDecode) {
+      const param = await track.getCodecParameterString();
       input.dispose();
-      const label = codec === 'hevc' ? 'HEVC / H.265' : codec ? codec.toUpperCase() : 'This video codec';
-      const hint =
-        codec === 'hevc'
-          ? ' Convert to H.264 MP4, or open in Safari / Edge with the HEVC Video Extension.'
-          : ' Convert to H.264 MP4 and try again.';
-      return { codec, decoded: null, error: `${label} is not decodable in this browser.${hint}` };
+      const tag = param ? ` (${param})` : '';
+      let error: string;
+      if (codec === 'avc' && param && /^avc[13]\.(6e|7a|f4)/i.test(param)) {
+        error = `H.264 / AVC${tag} uses 10-bit or 4:2:2/4:4:4 chroma that this browser can't decode. Re-encode as 8-bit yuv420p H.264 MP4 or WebM (VP9).`;
+      } else if (codec === 'avc') {
+        error = `H.264 / AVC${tag} isn't decodable in this browser. Convert to WebM (VP9), or open in Chrome / Edge / Safari.`;
+      } else if (codec === 'hevc') {
+        error = `HEVC / H.265${tag} isn't decodable in this browser. Convert to 8-bit H.264 MP4 or WebM (VP9), or open in Safari / Edge with the HEVC extension.`;
+      } else {
+        const label = codec ? codec.toUpperCase() : 'This video codec';
+        error = `${label}${tag} isn't decodable in this browser. Convert to WebM (VP9) or 8-bit H.264 MP4.`;
+      }
+      return { codec, decoded: null, error };
     }
 
     const width = (await track.getDisplayWidth()) || 640;
@@ -70,7 +93,10 @@ export async function inspectAndDecodeVideo(file: File): Promise<InspectVideoRes
     const duration =
       metaDur && Number.isFinite(metaDur) && metaDur > 0 ? metaDur : await track.computeDuration();
     const hasAudio = Boolean(await input.getPrimaryAudioTrack());
-    const sink = new CanvasSink(track, { poolSize: 2 });
+    const sink = new CanvasSink(
+      track,
+      useSoftware ? { poolSize: 2, decoderOptions: { hardwareAcceleration: 'prefer-software' } } : { poolSize: 2 },
+    );
 
     return {
       codec,
