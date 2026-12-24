@@ -354,34 +354,6 @@
               </div>
             </div>
 
-            <div class="field-col">
-              <label for="inp-yt">YouTube link or track search</label>
-              <div class="yt-row">
-                <input
-                  id="inp-yt"
-                  type="text"
-                  placeholder="Paste URL or song name…"
-                  autocomplete="off"
-                />
-                <button id="btn-yt-go" type="button" class="btn">Go</button>
-              </div>
-            </div>
-
-            <div id="yt-preview" class="yt-preview" hidden>
-              <div class="yt-head">
-                <span class="yt-note">Preview only · attach file for MP4/WebM</span>
-                <button id="btn-yt-close" type="button" class="icon-btn-sm" aria-label="Close YouTube preview">×</button>
-              </div>
-              <iframe
-                id="yt-frame"
-                title="YouTube audio preview"
-                loading="lazy"
-                referrerpolicy="strict-origin-when-cross-origin"
-                allow="autoplay; encrypted-media; picture-in-picture"
-                allowfullscreen
-              ></iframe>
-            </div>
-
             <div id="row-photo-dur" class="slider-row" hidden>
               <div class="slider-head">
                 <label for="rng-photo-dur">Clip length</label>
@@ -405,15 +377,6 @@
               </div>
               <input id="rng-offset" type="range" min="0" max="60" step="0.1" value="0" />
             </div>
-
-            <a
-              class="audio-link"
-              href="https://www.youtube.com/audiolibrary"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Free tracks: YouTube Audio Library ↗
-            </a>
           </div>
         </aside>
       </main>

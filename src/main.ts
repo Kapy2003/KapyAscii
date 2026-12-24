@@ -139,11 +139,6 @@ const btnAttachAudio = el<HTMLButtonElement>('btn-attach-audio');
 const audioTrack = el<HTMLDivElement>('audio-track');
 const audioName = el<HTMLSpanElement>('audio-name');
 const btnRemoveAudio = el<HTMLButtonElement>('btn-remove-audio');
-const inpYt = el<HTMLInputElement>('inp-yt');
-const btnYtGo = el<HTMLButtonElement>('btn-yt-go');
-const ytPreview = el<HTMLDivElement>('yt-preview');
-const ytFrame = el<HTMLIFrameElement>('yt-frame');
-const btnYtClose = el<HTMLButtonElement>('btn-yt-close');
 const rowPhotoDur = el<HTMLDivElement>('row-photo-dur');
 const rngPhotoDur = el<HTMLInputElement>('rng-photo-dur');
 const valPhotoDur = el<HTMLSpanElement>('val-photo-dur');
@@ -473,7 +468,7 @@ async function tryWebCodecsVideo(file: File): Promise<void> {
     const { inspectAndDecodeVideo } = await import('./export.ts');
     const res = await inspectAndDecodeVideo(file);
     if (!res.decoded) {
-      showToast(res.error ?? 'Could not decode that video format in this browser.', 5200);
+      showToast(res.error ?? 'Could not decode that video format in this browser.', 6500);
       return;
     }
 
@@ -509,7 +504,6 @@ function loadVideoFile(file: File): void {
   const video = document.createElement('video');
   video.preload = 'auto';
   video.playsInline = true;
-  video.crossOrigin = 'anonymous';
   video.loop = state.loop;
   let fellBack = false;
 
@@ -646,44 +640,6 @@ function closeSplash(): void {
   } catch {
     // storage unavailable
   }
-}
-
-function extractYouTubeId(raw: string): string | null {
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-    const host = u.hostname.replace(/^(www|m)\./, '');
-    let id: string | null = null;
-    if (host === 'youtu.be') {
-      id = u.pathname.slice(1).split('/')[0] ?? null;
-    } else if (host === 'youtube.com' || host === 'music.youtube.com') {
-      id =
-        u.pathname === '/watch'
-          ? u.searchParams.get('v')
-          : (u.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1] ?? null);
-    }
-    return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
-  } catch {
-    return null;
-  }
-}
-
-function handleYouTubeAction(): void {
-  const raw = inpYt.value.trim();
-  if (!raw) {
-    showToast('Paste a YouTube link or type a track name.');
-    return;
-  }
-  const id = extractYouTubeId(raw);
-  if (id) {
-    ytFrame.src = `https://www.youtube-nocookie.com/embed/${id}?rel=0`;
-    ytPreview.hidden = false;
-    showToast('YouTube preview loaded (attach audio file to export).', 3200);
-    return;
-  }
-  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${raw} royalty free music`)}`;
-  window.open(url, '_blank', 'noopener,noreferrer');
-  showToast('Opened YouTube search in a new tab.');
 }
 
 async function loadTextFile(file: File): Promise<void> {
@@ -949,17 +905,6 @@ btnClearPhrase.addEventListener('click', () => {
   inpPhrase.value = '';
   updateControlsUI();
   dirty = true;
-});
-btnYtGo.addEventListener('click', handleYouTubeAction);
-inpYt.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    handleYouTubeAction();
-  }
-});
-btnYtClose.addEventListener('click', () => {
-  ytFrame.src = '';
-  ytPreview.hidden = true;
 });
 
 fileInput.addEventListener('change', () => {

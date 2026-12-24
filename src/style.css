@@ -468,8 +468,7 @@ select {
 
 .field-row select,
 .field-col input[type="text"],
-.field-col textarea,
-.yt-row input[type="text"] {
+.field-col textarea {
   height: 26px;
   padding: 0 8px;
   background: var(--bg);
@@ -487,46 +486,6 @@ select {
   resize: vertical;
   line-height: 1.45;
   font-family: var(--font-mono);
-}
-
-.yt-row {
-  display: flex;
-  gap: 6px;
-}
-
-.yt-row input[type="text"] {
-  flex: 1;
-  min-width: 0;
-}
-
-.yt-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 3px;
-}
-
-.yt-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-
-.yt-note {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--ink-muted);
-}
-
-.yt-preview iframe {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border: none;
-  background: #000;
 }
 
 .field-row select {
@@ -772,19 +731,6 @@ input[type="range"]::-moz-range-thumb {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.audio-link {
-  font-size: 11px;
-  color: var(--ink-muted);
-  text-decoration: none;
-  border-bottom: 1px solid transparent;
-  align-self: flex-start;
-}
-
-.audio-link:hover {
-  color: var(--ink);
-  border-bottom-color: var(--border-strong);
 }
 
 /* Splash / Onboarding */
